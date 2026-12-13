@@ -23,7 +23,7 @@ import {
   serverTimestamp as rtdbServerTimestamp,
   DatabaseReference,
 } from 'firebase/database';
-import { db, rtdb, isFirebaseConfigured, isRealtimeDbConfigured } from './config';
+import { db, auth, rtdb, isFirebaseConfigured, isRealtimeDbConfigured } from './config';
 import { cleanUndefinedFields } from '../../utils/cleaners';
 import {
   ChatConversation,
@@ -186,38 +186,76 @@ export async function ensureConversationInFirestore(params: {
     throw new Error('Firebase Firestore is not configured.');
   }
   const activeDb = db;
-  const convId = getConversationId(customer.id, shop.id);
+  const actingCustomerId = auth?.currentUser?.uid || customer.id;
+  const convId = getConversationId(actingCustomerId, shop.id);
   const convRef = doc(activeDb, 'conversations', convId);
   const nowIso = new Date().toISOString();
 
-  const existingSnap = await getDoc(convRef);
-  if (existingSnap.exists()) {
-    const existingData = { id: existingSnap.id, ...existingSnap.data() } as ChatConversation;
-    if (intent?.productId && existingData.contextProductId !== intent.productId) {
-      const ctxUpdates = cleanUndefinedFields({
-        contextProductId: intent.productId,
-        contextProductTitle: intent.productTitle,
-        contextProductImage: intent.productImage,
-        contextProductPrice: intent.productPrice,
-        updatedAt: nowIso,
-      });
-      await updateDoc(convRef, ctxUpdates).catch(() => {});
-      return { ...existingData, ...ctxUpdates };
+  // Safely check if conversation already exists (handles rules where resource == null on getDoc)
+  try {
+    const existingSnap = await getDoc(convRef);
+    if (existingSnap.exists()) {
+      const existingData = { id: existingSnap.id, ...existingSnap.data() } as ChatConversation;
+      if (intent?.productId && existingData.contextProductId !== intent.productId) {
+        const ctxUpdates = cleanUndefinedFields({
+          contextProductId: intent.productId,
+          contextProductTitle: intent.productTitle,
+          contextProductImage: intent.productImage,
+          contextProductPrice: intent.productPrice,
+          updatedAt: nowIso,
+        });
+        await updateDoc(convRef, ctxUpdates).catch(() => {});
+        return { ...existingData, ...ctxUpdates };
+      }
+      return existingData;
     }
-    return existingData;
+  } catch (getErr: any) {
+    if (getErr?.code !== 'permission-denied') {
+      throw getErr;
+    }
+    // Proceed to shop check and deterministic creation
+  }
+
+  // Fetch authoritative Firestore shop doc so sellerId & status match firestore.rules exactly
+  let shopSnap;
+  try {
+    shopSnap = await getDoc(doc(activeDb, 'shops', shop.id));
+  } catch (shopErr: any) {
+    if (shopErr?.code === 'permission-denied') {
+      const notFoundErr = new Error('SHOP_NOT_IN_FIRESTORE');
+      (notFoundErr as any).code = 'shop-not-in-firestore';
+      throw notFoundErr;
+    }
+    throw shopErr;
+  }
+
+  if (!shopSnap.exists()) {
+    const notFoundErr = new Error('SHOP_NOT_IN_FIRESTORE');
+    (notFoundErr as any).code = 'shop-not-in-firestore';
+    throw notFoundErr;
+  }
+  const authoritativeShop = { id: shopSnap.id, ...shopSnap.data() } as Shop;
+  const sellerId = authoritativeShop.ownerId || shop.ownerId;
+  if (!sellerId) {
+    throw new Error('This shop does not have a valid seller owner configured yet.');
+  }
+  if (sellerId === actingCustomerId) {
+    const selfErr = new Error('SELF_SHOP_CHAT');
+    (selfErr as any).code = 'self-shop-chat';
+    throw selfErr;
   }
 
   const newConv: ChatConversation = cleanUndefinedFields({
     id: convId,
-    customerId: customer.id,
+    customerId: actingCustomerId,
     customerName: customer.fullName || customer.email.split('@')[0] || 'Customer',
     customerEmail: customer.email,
     customerAvatar: customer.avatarUrl,
-    sellerId: shop.ownerId,
-    shopId: shop.id,
-    shopName: shop.name,
-    shopLogo: shop.logo,
-    participants: [customer.id, shop.ownerId],
+    sellerId,
+    shopId: authoritativeShop.id,
+    shopName: authoritativeShop.name || shop.name,
+    shopLogo: authoritativeShop.logo || shop.logo,
+    participants: [actingCustomerId, sellerId],
     contextProductId: intent?.productId,
     contextProductTitle: intent?.productTitle,
     contextProductImage: intent?.productImage,
@@ -367,6 +405,7 @@ export async function sendChatMessageInFirestore(params: {
   }
 
   const { conversation, sender, senderRole, productContext } = params;
+  const actingSenderId = auth?.currentUser?.uid || sender.id;
   const convRef = doc(activeDb, 'conversations', conversation.id);
   const msgRef = doc(collection(activeDb, 'conversations', conversation.id, 'messages'));
   const nowMs = Date.now();
@@ -380,7 +419,7 @@ export async function sendChatMessageInFirestore(params: {
   const sentMessage: ChatMessage = cleanUndefinedFields({
     id: msgRef.id,
     conversationId: conversation.id,
-    senderId: sender.id,
+    senderId: actingSenderId,
     senderRole,
     senderName:
       senderRole === 'seller'
@@ -405,7 +444,7 @@ export async function sendChatMessageInFirestore(params: {
   await updateDoc(convRef, {
     lastMessage: trimmedText,
     lastMessageType: 'text',
-    lastMessageSenderId: sender.id,
+    lastMessageSenderId: actingSenderId,
     lastMessageAt: nowIso,
     customerUnreadCount: nextCustomerUnread,
     sellerUnreadCount: nextSellerUnread,
@@ -414,7 +453,7 @@ export async function sendChatMessageInFirestore(params: {
 
   // Dispatch in-app notification strictly to the receiving party (never notify sender)
   const recipientId = senderRole === 'customer' ? latestConv.sellerId : latestConv.customerId;
-  if (recipientId && recipientId !== sender.id) {
+  if (recipientId && recipientId !== actingSenderId) {
     const notifId = `notif_chat_${msgRef.id}`;
     const previewSnippet =
       trimmedText.length > 90 ? `${trimmedText.slice(0, 87)}...` : trimmedText;
@@ -433,7 +472,7 @@ export async function sendChatMessageInFirestore(params: {
         conversationId: conversation.id,
         shopId: latestConv.shopId,
         shopName: latestConv.shopName,
-        senderId: sender.id,
+        senderId: actingSenderId,
         senderName: sentMessage.senderName,
         messageId: msgRef.id,
       },

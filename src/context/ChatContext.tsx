@@ -56,6 +56,7 @@ interface ChatContextType {
   ) => Promise<{ success: boolean; error?: string }>;
   demoMessagesByConv: Record<string, ChatMessage[]>;
   isLiveChatMode: boolean;
+  isDemoFallbackConversation: (convId: string) => boolean;
 }
 
 const ChatContext = createContext<ChatContextType | undefined>(undefined);
@@ -96,6 +97,25 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {}
     return {};
   });
+
+  // Track conversations opened in local demo fallback (e.g., demo catalog shops not in Firestore)
+  const [demoFallbackConvs, setDemoFallbackConvs] = useState<ChatConversation[]>(() => {
+    try {
+      const saved = localStorage.getItem(DEMO_CONVS_KEY);
+      return saved ? JSON.parse(saved) : [];
+    } catch {}
+    return [];
+  });
+
+  const demoFallbackConvIdSet = useMemo(
+    () => new Set(demoFallbackConvs.map((c) => c.id)),
+    [demoFallbackConvs]
+  );
+
+  const isDemoFallbackConversation = useCallback(
+    (convId: string) => !isLiveChatMode || demoFallbackConvIdSet.has(convId),
+    [isLiveChatMode, demoFallbackConvIdSet]
+  );
 
   // 1. Live RTDB presence registration strictly tied to genuine authenticated realUserId
   useEffect(() => {
@@ -145,9 +165,22 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const unsubscribe = subscribeToConversationsForUser(
       'customer',
-      currentUser.id,
+      realUserId || currentUser.id,
       (convs) => {
-        setCustomerConversations(convs);
+        const uid = realUserId || currentUser.id;
+        setCustomerConversations((prev) => {
+          const firestoreIds = new Set(convs.map((c) => c.id));
+          const localOnly = demoFallbackConvs.filter(
+            (c) => (c.customerId === uid || c.customerId === currentUser.id) && !firestoreIds.has(c.id)
+          );
+          const merged = [...convs, ...localOnly];
+          merged.sort(
+            (a, b) =>
+              new Date(b.lastMessageAt || b.createdAt).getTime() -
+              new Date(a.lastMessageAt || a.createdAt).getTime()
+          );
+          return merged;
+        });
         setCustomerInboxLoading(false);
         setCustomerInboxError(null);
       },
@@ -160,7 +193,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       unsubscribe();
     };
-  }, [currentUser?.id, isLiveChatMode]);
+  }, [currentUser?.id, realUserId, isLiveChatMode, demoFallbackConvs]);
 
   // 3. Subscribe to Seller Conversations
   useEffect(() => {
@@ -196,7 +229,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const unsubscribe = subscribeToConversationsForUser(
       'seller',
-      currentUser.id,
+      realUserId || currentUser.id,
       (convs) => {
         setSellerConversations(convs);
         setSellerInboxLoading(false);
@@ -211,7 +244,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       unsubscribe();
     };
-  }, [currentUser?.id, currentUser?.shopId, isSellerCapable, isLiveChatMode]);
+  }, [currentUser?.id, realUserId, currentUser?.shopId, isSellerCapable, isLiveChatMode]);
 
   const customerUnreadTotal = useMemo(
     () => customerConversations.reduce((sum, c) => sum + (c.customerUnreadCount || 0), 0),
@@ -246,7 +279,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
-      if (targetShop.ownerId === actingUser.id) {
+      if (targetShop.ownerId === actingUser.id || (realUserId && targetShop.ownerId === realUserId)) {
         showToast('You are the owner of this shop. Check your Seller Inbox for buyer messages.', 'info');
         navigateTo('shopkeeper_dashboard', { shopkeeperTab: 'chat' });
         return;
@@ -265,69 +298,99 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             intent,
           });
           setActiveCustomerConvId(conv.id);
-        } else {
-          const convId = getConversationId(actingUser.id, targetShop.id);
-          const nowIso = new Date().toISOString();
-          let existingList: ChatConversation[] = [];
-          try {
-            const raw = localStorage.getItem(DEMO_CONVS_KEY);
-            existingList = raw ? JSON.parse(raw) : [];
-          } catch {}
-
-          const idx = existingList.findIndex((c) => c.id === convId);
-          let targetConv: ChatConversation;
-          if (idx >= 0) {
-            targetConv = {
-              ...existingList[idx],
-              ...(intent.productId
-                ? {
-                    contextProductId: intent.productId,
-                    contextProductTitle: intent.productTitle,
-                    contextProductImage: intent.productImage,
-                    contextProductPrice: intent.productPrice,
-                  }
-                : {}),
-              updatedAt: nowIso,
-            };
-            existingList[idx] = targetConv;
-          } else {
-            targetConv = {
-              id: convId,
-              customerId: actingUser.id,
-              customerName: actingUser.fullName || actingUser.email,
-              customerEmail: actingUser.email,
-              sellerId: targetShop.ownerId,
-              shopId: targetShop.id,
-              shopName: targetShop.name,
-              shopLogo: targetShop.logo,
-              participants: [actingUser.id, targetShop.ownerId],
-              contextProductId: intent.productId,
-              contextProductTitle: intent.productTitle,
-              contextProductImage: intent.productImage,
-              contextProductPrice: intent.productPrice,
-              lastMessage: '',
-              lastMessageType: 'text',
-              lastMessageSenderId: '',
-              lastMessageAt: nowIso,
-              customerUnreadCount: 0,
-              sellerUnreadCount: 0,
-              createdAt: nowIso,
-              updatedAt: nowIso,
-            };
-            existingList = [targetConv, ...existingList];
-          }
-          persistDemoState(existingList);
-          setCustomerConversations(existingList.filter((c) => c.customerId === actingUser.id));
-          setActiveCustomerConvId(targetConv.id);
+          navigateTo('customer_dashboard', { customerTab: 'chat' });
+          return;
         }
-
-        navigateTo('customer_dashboard', { customerTab: 'chat' });
       } catch (err: any) {
         console.error('Failed to start conversation:', err);
-        showToast(err?.message || 'Unable to open chat conversation.', 'error');
+        const errCode = err?.code || '';
+        const errMsg = String(err?.message || '');
+        if (errCode === 'self-shop-chat' || errMsg === 'SELF_SHOP_CHAT') {
+          showToast(
+            'You are the owner of this shop. Check your Seller Inbox for buyer messages.',
+            'info'
+          );
+          navigateTo('shopkeeper_dashboard', { shopkeeperTab: 'chat' });
+          return;
+        } else if (errCode === 'shop-not-in-firestore' || errMsg === 'SHOP_NOT_IN_FIRESTORE') {
+          showToast(
+            'This demo storefront is not registered in Firestore yet, opening local preview chat.',
+            'info'
+          );
+        } else if (errCode === 'permission-denied' || errMsg.includes('Missing or insufficient permissions')) {
+          showToast(
+            'Firestore chat permissions missing: Please deploy/publish the updated firestore.rules in Firebase Console (refero-d897d).',
+            'error'
+          );
+          return;
+        } else {
+          showToast(errMsg || 'Unable to open chat conversation.', 'error');
+          return;
+        }
       }
+
+      // Demo mode or non-Firestore catalog shop fallback
+      const effectiveCustomerId = realUserId || actingUser.id;
+      const convId = getConversationId(effectiveCustomerId, targetShop.id);
+      const nowIso = new Date().toISOString();
+      let existingList: ChatConversation[] = [];
+      try {
+        const raw = localStorage.getItem(DEMO_CONVS_KEY);
+        existingList = raw ? JSON.parse(raw) : [];
+      } catch {}
+
+      const idx = existingList.findIndex((c) => c.id === convId);
+      let targetConv: ChatConversation;
+      if (idx >= 0) {
+        targetConv = {
+          ...existingList[idx],
+          ...(intent.productId
+            ? {
+                contextProductId: intent.productId,
+                contextProductTitle: intent.productTitle,
+                contextProductImage: intent.productImage,
+                contextProductPrice: intent.productPrice,
+              }
+            : {}),
+          updatedAt: nowIso,
+        };
+        existingList[idx] = targetConv;
+      } else {
+        targetConv = {
+          id: convId,
+          customerId: effectiveCustomerId,
+          customerName: actingUser.fullName || actingUser.email,
+          customerEmail: actingUser.email,
+          sellerId: targetShop.ownerId,
+          shopId: targetShop.id,
+          shopName: targetShop.name,
+          shopLogo: targetShop.logo,
+          participants: [effectiveCustomerId, targetShop.ownerId],
+          contextProductId: intent.productId,
+          contextProductTitle: intent.productTitle,
+          contextProductImage: intent.productImage,
+          contextProductPrice: intent.productPrice,
+          lastMessage: '',
+          lastMessageType: 'text',
+          lastMessageSenderId: '',
+          lastMessageAt: nowIso,
+          customerUnreadCount: 0,
+          sellerUnreadCount: 0,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        existingList = [targetConv, ...existingList];
+      }
+      persistDemoState(existingList);
+      setDemoFallbackConvs(existingList);
+      setCustomerConversations((prev) => {
+        const others = prev.filter((c) => c.id !== targetConv.id);
+        return [targetConv, ...others];
+      });
+      setActiveCustomerConvId(targetConv.id);
+      navigateTo('customer_dashboard', { customerTab: 'chat' });
     },
-    [currentUser, shops, isLiveChatMode, navigateTo, showToast, persistDemoState]
+    [currentUser, realUserId, shops, isLiveChatMode, navigateTo, showToast, persistDemoState]
   );
 
   const startConversationWithSeller = useCallback(
@@ -399,7 +462,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { success: false, error: 'Please write a message before sending.' };
       }
 
-      if (isLiveChatMode) {
+      if (!isDemoFallbackConversation(params.conversation.id)) {
         try {
           await sendChatMessageInFirestore({
             conversation: params.conversation,
@@ -513,8 +576,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         : [updatedConv, ...storedConvs];
 
       persistDemoState(nextConvs, nextAllMsgs);
-      setCustomerConversations(nextConvs.filter((c) => c.customerId === currentUser.id));
-      if (isSellerCapable) {
+      setDemoFallbackConvs(nextConvs);
+      setCustomerConversations((prev) => {
+        const merged = prev.some((c) => c.id === updatedConv.id)
+          ? prev.map((c) => (c.id === updatedConv.id ? updatedConv : c))
+          : [updatedConv, ...prev];
+        return merged;
+      });
+      if (isSellerCapable && !isLiveChatMode) {
         setSellerConversations(
           nextConvs.filter(
             (c) =>
@@ -525,7 +594,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return { success: true };
     },
-    [currentUser, isLiveChatMode, demoMessagesByConv, shops, persistDemoState, isSellerCapable]
+    [
+      currentUser,
+      isLiveChatMode,
+      isDemoFallbackConversation,
+      demoMessagesByConv,
+      shops,
+      persistDemoState,
+      isSellerCapable,
+    ]
   );
 
   const markConversationRead = useCallback(
@@ -548,7 +625,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       unreadChatNotifIds.forEach((nid) => markNotificationAsRead(nid));
 
-      if (isLiveChatMode) {
+      if (!isDemoFallbackConversation(conversation.id)) {
         await markConversationReadInFirestore({
           conversation,
           viewerRole,
@@ -581,8 +658,16 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           : { ...c, sellerUnreadCount: 0 };
       });
       persistDemoState(nextConvs, nextAllMsgs);
-      setCustomerConversations(nextConvs.filter((c) => c.customerId === currentUser.id));
-      if (isSellerCapable) {
+      setDemoFallbackConvs(nextConvs);
+      setCustomerConversations((prev) =>
+        prev.map((c) => {
+          if (c.id !== conversation.id) return c;
+          return viewerRole === 'customer'
+            ? { ...c, customerUnreadCount: 0 }
+            : { ...c, sellerUnreadCount: 0 };
+        })
+      );
+      if (isSellerCapable && !isLiveChatMode) {
         setSellerConversations(
           nextConvs.filter(
             (c) =>
@@ -597,6 +682,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       notifications,
       markNotificationAsRead,
       isLiveChatMode,
+      isDemoFallbackConversation,
       demoMessagesByConv,
       persistDemoState,
       isSellerCapable,
@@ -668,6 +754,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         saveAutoReplySettings,
         demoMessagesByConv,
         isLiveChatMode,
+        isDemoFallbackConversation,
       }}
     >
       {children}

@@ -184,8 +184,13 @@ service cloud.firestore {
     // SHOPS COLLECTION (/shops/{shopId}) — PUBLIC SELLER INFORMATION
     // =========================================================================
     match /shops/{shopId} {
-      // Approved shops provide legitimate public store profiles
-      allow read: if (resource.data.status == 'approved') ||
+      // Approved shops provide legitimate public store profiles; allow safe get existence checks
+      allow get: if resource == null ||
+        resource.data.status == 'approved' ||
+        (isAuthenticated() && resource.data.ownerId == request.auth.uid) ||
+        isAdmin();
+
+      allow list: if (resource.data.status == 'approved') ||
         (isAuthenticated() && resource.data.ownerId == request.auth.uid) ||
         isAdmin();
 
@@ -198,11 +203,7 @@ service cloud.firestore {
         request.resource.data.name.size() > 0
       );
 
-<<<<<<< Updated upstream
-      // Sellers can only update shop profile & policies; cannot alter status or ratings
-=======
       // Sellers can only update shop profile, policies & auto-reply settings; cannot alter status or ratings
->>>>>>> Stashed changes
       allow update: if isAdmin() || (
         isAuthenticated() &&
         resource.data.ownerId == request.auth.uid &&
@@ -505,19 +506,6 @@ service cloud.firestore {
     }
 
     // =========================================================================
-<<<<<<< Updated upstream
-    // REVIEWS COLLECTION (/reviews/{reviewId}) — SAFE INITIAL STATUS & VERIFICATION
-    // =========================================================================
-    match /reviews/{reviewId} {
-      allow read: if (resource.data.status == 'published') ||
-        (isAuthenticated() && resource.data.customerId == request.auth.uid) ||
-        (isAuthenticated() && ('shopId' in resource.data) && isShopOwner(resource.data.shopId)) ||
-        isAdmin();
-
-      // Enforces deterministic reviewId: review_{orderId}_{productId} preventing duplicate reviews.
-      // Customers cannot self-publish: safe initial status is strictly 'pending'.
-      // Validates order exists, is completed/delivered, belongs to this customer, and contains this product.
-=======
     // REVIEWS COLLECTION (/reviews/{reviewId}) — PUBLIC READ & VERIFIED PURCHASES
     // =========================================================================
     match /reviews/{reviewId} {
@@ -525,7 +513,6 @@ service cloud.firestore {
       allow read: if true;
 
       // 2. Verified Buyer Create: Deterministic reviewId prevents duplicate reviews for the same order item
->>>>>>> Stashed changes
       allow create: if isAdmin() || (
         isAuthenticated() &&
         request.resource.data.customerId == request.auth.uid &&
@@ -536,12 +523,8 @@ service cloud.firestore {
         request.resource.data.comment is string &&
         request.resource.data.comment.size() > 0 &&
         request.resource.data.comment.size() <= 2000 &&
-<<<<<<< Updated upstream
-        request.resource.data.status == 'pending' &&
-=======
         request.resource.data.status in ['published', 'pending'] &&
         (!('images' in request.resource.data) || request.resource.data.images is list) &&
->>>>>>> Stashed changes
         request.resource.data.orderId is string &&
         exists(/databases/$(database)/documents/orders/$(request.resource.data.orderId)) &&
         get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.customerId == request.auth.uid &&
@@ -552,11 +535,7 @@ service cloud.firestore {
         )
       );
 
-<<<<<<< Updated upstream
-      // Customers cannot change review status (moderation reserved for Admin)
-=======
       // 3. Update: Customers can edit their review rating, text, or images; Admin can moderate
->>>>>>> Stashed changes
       allow update: if isAdmin() || (
         isAuthenticated() &&
         resource.data.customerId == request.auth.uid &&
@@ -564,15 +543,6 @@ service cloud.firestore {
         request.resource.data.orderId == resource.data.orderId &&
         request.resource.data.productId == resource.data.productId &&
         request.resource.data.shopId == resource.data.shopId &&
-<<<<<<< Updated upstream
-        request.resource.data.status == resource.data.status &&
-        request.resource.data.rating is number &&
-        request.resource.data.rating >= 1 &&
-        request.resource.data.rating <= 5 &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rating', 'comment', 'images', 'updatedAt'])
-      );
-
-=======
         request.resource.data.rating is number &&
         request.resource.data.rating >= 1 &&
         request.resource.data.rating <= 5 &&
@@ -581,7 +551,6 @@ service cloud.firestore {
       );
 
       // 4. Delete: Author customer or Admin
->>>>>>> Stashed changes
       allow delete: if isAdmin() || (
         isAuthenticated() && resource.data.customerId == request.auth.uid
       );
@@ -666,8 +635,6 @@ service cloud.firestore {
           (
             request.resource.data.type == 'points' &&
             request.resource.data.userId is string
-<<<<<<< Updated upstream
-=======
           ) ||
           // 6. Real-time chat message notification strictly between verified conversation participants
           (
@@ -679,7 +646,6 @@ service cloud.firestore {
             exists(/databases/$(database)/documents/conversations/$(request.resource.data.metadata.conversationId)) &&
             request.auth.uid in get(/databases/$(database)/documents/conversations/$(request.resource.data.metadata.conversationId)).data.participants &&
             request.resource.data.userId in get(/databases/$(database)/documents/conversations/$(request.resource.data.metadata.conversationId)).data.participants
->>>>>>> Stashed changes
           )
         )
       );
@@ -693,10 +659,6 @@ service cloud.firestore {
     }
 
     // =========================================================================
-<<<<<<< Updated upstream
-    // ADMIN SETTINGS, AUDIT LOGS, AND CART
-    // =========================================================================
-=======
     // CUSTOMER-SELLER CHAT CONVERSATIONS & MESSAGES
     // =========================================================================
     function isShopAutoReplyAuthorized(shopId, replyText) {
@@ -714,7 +676,18 @@ service cloud.firestore {
     }
 
     match /conversations/{conversationId} {
-      allow read: if isAdmin() || (
+      allow get: if isAdmin() || (
+        isAuthenticated() && (
+          (resource == null && conversationId.matches('conv_' + request.auth.uid + '_.*')) ||
+          (resource != null && (
+            request.auth.uid in resource.data.participants ||
+            resource.data.customerId == request.auth.uid ||
+            resource.data.sellerId == request.auth.uid
+          ))
+        )
+      );
+
+      allow list: if isAdmin() || (
         isAuthenticated() && (
           request.auth.uid in resource.data.participants ||
           resource.data.customerId == request.auth.uid ||
@@ -856,7 +829,6 @@ service cloud.firestore {
     // =========================================================================
     // ADMIN SETTINGS, AUDIT LOGS, AND CART
     // =========================================================================
->>>>>>> Stashed changes
     match /adminSettings/{settingId} {
       allow read: if isAuthenticated();
       allow write: if isAdmin();

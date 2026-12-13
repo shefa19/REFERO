@@ -91,6 +91,7 @@ export const ChatInbox: React.FC<ChatInboxProps> = ({ mode, selectedShopIdFilter
     markConversationRead,
     demoMessagesByConv,
     isLiveChatMode,
+    isDemoFallbackConversation,
   } = useChat();
 
   const conversations = mode === 'customer' ? customerConversations : sellerConversations;
@@ -175,7 +176,7 @@ export const ChatInbox: React.FC<ChatInboxProps> = ({ mode, selectedShopIdFilter
       return;
     }
 
-    if (!isLiveChatMode) {
+    if (isDemoFallbackConversation(activeConversation.id)) {
       const demoMsgs = demoMessagesByConv[activeConversation.id] || [];
       setMessages(demoMsgs.slice(-messageLimit));
       setMessagesLoading(false);
@@ -201,7 +202,12 @@ export const ChatInbox: React.FC<ChatInboxProps> = ({ mode, selectedShopIdFilter
     );
 
     return () => unsubscribe();
-  }, [activeConversation?.id, messageLimit, isLiveChatMode, demoMessagesByConv]);
+  }, [
+    activeConversation?.id,
+    messageLimit,
+    isDemoFallbackConversation,
+    demoMessagesByConv,
+  ]);
 
   // Subscribe to counterparty live RTDB presence
   useEffect(() => {
@@ -211,7 +217,7 @@ export const ChatInbox: React.FC<ChatInboxProps> = ({ mode, selectedShopIdFilter
     }
     const targetUid =
       mode === 'customer' ? activeConversation.sellerId : activeConversation.customerId;
-    if (!isLiveChatMode) {
+    if (isDemoFallbackConversation(activeConversation.id)) {
       setCounterpartyPresence({
         isOnline: mode === 'seller',
         status: mode === 'seller' ? 'online' : 'offline',
@@ -219,7 +225,13 @@ export const ChatInbox: React.FC<ChatInboxProps> = ({ mode, selectedShopIdFilter
       return;
     }
     return subscribeToUserPresence(targetUid, setCounterpartyPresence);
-  }, [activeConversation?.id, activeConversation?.sellerId, activeConversation?.customerId, mode, isLiveChatMode]);
+  }, [
+    activeConversation?.id,
+    activeConversation?.sellerId,
+    activeConversation?.customerId,
+    mode,
+    isDemoFallbackConversation,
+  ]);
 
   // Mark messages & conversation unread count as read when viewing thread
   useEffect(() => {
@@ -406,7 +418,9 @@ export const ChatInbox: React.FC<ChatInboxProps> = ({ mode, selectedShopIdFilter
                         {initialChar}
                       </div>
                     )}
-                    {isLiveChatMode && <ConversationListPresenceDot userId={partnerUid} />}
+                    {!isDemoFallbackConversation(conv.id) && (
+                      <ConversationListPresenceDot userId={partnerUid} />
+                    )}
                   </div>
 
                   <div className="flex-1 min-w-0">
