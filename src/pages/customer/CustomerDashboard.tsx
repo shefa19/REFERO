@@ -25,8 +25,11 @@ import {
   Send,
   Inbox,
   Star,
+  MessageSquare,
 } from 'lucide-react';
 import { WriteReviewModal } from '../../components/products/WriteReviewModal';
+import { ChatInbox } from '../../components/chat/ChatInbox';
+import { useChat } from '../../context/ChatContext';
 
 export const CustomerDashboard: React.FC = () => {
   const { currentUser } = useAuth();
@@ -52,9 +55,10 @@ export const CustomerDashboard: React.FC = () => {
     shops,
     openSellerModal,
   } = useStore();
+  const { customerUnreadTotal, startConversationWithSeller } = useChat();
 
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'orders' | 'points' | 'referrals' | 'transfers' | 'wishlist'
+    'overview' | 'orders' | 'points' | 'referrals' | 'transfers' | 'wishlist' | 'chat'
   >(customerTab || 'overview');
 
   useEffect(() => {
@@ -333,7 +337,10 @@ export const CustomerDashboard: React.FC = () => {
           Point Transfers ({incomingTransfers.filter((t) => t.status === 'pending').length} pending)
         </button>
         <button
-          onClick={() => setActiveTab('wishlist')}
+          onClick={() => {
+            setActiveTab('wishlist');
+            setCustomerTab('wishlist');
+          }}
           className={`pb-3 px-1 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'wishlist'
               ? 'text-[#142B4A] border-b-2 border-[#142B4A]'
@@ -341,6 +348,25 @@ export const CustomerDashboard: React.FC = () => {
           }`}
         >
           Saved Wishlist ({wishlistedProducts.length})
+        </button>
+        <button
+          onClick={() => {
+            setActiveTab('chat');
+            setCustomerTab('chat');
+          }}
+          className={`pb-3 px-1 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+            activeTab === 'chat'
+              ? 'text-[#142B4A] border-b-2 border-[#142B4A]'
+              : 'text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <MessageSquare className="w-3.5 h-3.5 text-[#F47B44]" />
+          <span>Messages</span>
+          {customerUnreadTotal > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full bg-[#F47B44] text-white text-[10px] font-bold font-mono tabular-nums">
+              {customerUnreadTotal}
+            </span>
+          )}
         </button>
       </div>
 
@@ -645,6 +671,27 @@ export const CustomerDashboard: React.FC = () => {
                         <Check className="w-3 h-3 text-emerald-600" />
                         <span>Completed & Points Credited</span>
                       </span>
+                    )}
+
+                    {ord.items?.[0]?.shopId && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          startConversationWithSeller({
+                            shopId: ord.items[0].shopId,
+                            productId: ord.items[0].productId,
+                            productTitle: ord.items[0].title,
+                            productImage: ord.items[0].image,
+                            productPrice: ord.items[0].price,
+                            orderId: ord.id,
+                            orderNumber: ord.orderNumber,
+                          })
+                        }
+                        className="px-2.5 py-1 bg-white border border-slate-200 hover:border-[#142B4A] text-[#142B4A] rounded-md font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <MessageSquare className="w-3 h-3 text-[#F47B44]" />
+                        <span>Message Seller</span>
+                      </button>
                     )}
 
                     <button
@@ -1251,6 +1298,11 @@ export const CustomerDashboard: React.FC = () => {
             </div>
           )}
         </div>
+      )}
+
+      {/* TAB 7: CUSTOMER CHAT INBOX */}
+      {activeTab === 'chat' && (
+        <ChatInbox mode="customer" />
       )}
 
       {/* Product Review Modal */}

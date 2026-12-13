@@ -1,20 +1,24 @@
 import React from 'react';
 import { useStore } from '../context/StoreContext';
+import { useAuth } from '../context/AuthContext';
+import { useChat } from '../context/ChatContext';
 import { ProductCard } from '../components/products/ProductCard';
 import {
   Store,
   MapPin,
-  Phone,
   Star,
   ShieldCheck,
   Truck,
   RotateCcw,
   ArrowLeft,
   AlertTriangle,
+  MessageSquare,
 } from 'lucide-react';
 
 export const ShopProfilePage: React.FC = () => {
+  const { currentUser } = useAuth();
   const { selectedShopId, shops, products, navigateTo } = useStore();
+  const { startConversationWithSeller } = useChat();
 
   const shop = shops.find((s) => s.id === selectedShopId) || shops[0];
   const shopProducts = products.filter((p) => p.shopId === shop.id);
@@ -81,7 +85,7 @@ export const ShopProfilePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-4 text-xs text-slate-600 sm:pb-2">
+          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 sm:pb-2">
             <div className="flex items-center gap-1 text-amber-500 font-bold">
               <Star className="w-4 h-4 fill-amber-400" />
               <span className="font-mono text-slate-800">{shop.rating.toFixed(1)}</span>
@@ -92,6 +96,16 @@ export const ShopProfilePage: React.FC = () => {
               <Store className="w-3.5 h-3.5 text-slate-400" />
               <span>{shopProducts.length} Products</span>
             </div>
+            {(!currentUser || currentUser.id !== shop.ownerId) && (
+              <button
+                type="button"
+                onClick={() => startConversationWithSeller({ shopId: shop.id })}
+                className="ml-1 inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#142B4A] hover:bg-[#1E3A5F] text-white text-xs font-bold rounded-xl transition-colors cursor-pointer shadow-xs"
+              >
+                <MessageSquare className="w-3.5 h-3.5 text-[#F47B44]" />
+                <span>Message Seller</span>
+              </button>
+            )}
           </div>
         </div>
 

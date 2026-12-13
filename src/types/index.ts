@@ -53,6 +53,8 @@ export interface Shop {
   commissionRate?: number;
   emailNotificationEnabled?: boolean;
   orderSmsNotificationEnabled?: boolean;
+  autoReplyEnabled?: boolean;
+  autoReplyMessage?: string;
   createdAt: string;
 }
 
@@ -232,7 +234,7 @@ export interface NotificationItem {
   recipientEmail?: string;
   title: string;
   message: string;
-  type: 'order' | 'points' | 'transfer' | 'system';
+  type: 'order' | 'points' | 'transfer' | 'system' | 'chat';
   read: boolean;
   link?: string;
   metadata?: Record<string, any>;
@@ -261,5 +263,66 @@ export interface ProductReview {
   isDemo?: boolean;
   createdAt: string;
   updatedAt?: string;
+}
+
+export type ChatMessageType = 'text' | 'system_auto_reply';
+
+export interface ChatConversation {
+  id: string;
+  customerId: string;
+  customerName: string;
+  customerEmail?: string;
+  customerAvatar?: string;
+  sellerId: string;
+  shopId: string;
+  shopName: string;
+  shopLogo?: string;
+  participants: string[];
+  contextProductId?: string;
+  contextProductTitle?: string;
+  contextProductImage?: string;
+  contextProductPrice?: number;
+  lastMessage: string;
+  lastMessageType: ChatMessageType;
+  lastMessageSenderId: string;
+  lastMessageAt: string;
+  customerUnreadCount: number;
+  sellerUnreadCount: number;
+  lastAutoReplyAt?: string;
+  lastAutoReplyTriggerMsgId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  senderRole: 'customer' | 'seller' | 'system';
+  senderName: string;
+  type: ChatMessageType;
+  text: string;
+  productId?: string;
+  productTitle?: string;
+  readByCustomer: boolean;
+  readBySeller: boolean;
+  triggerMessageId?: string;
+  createdAt: string;
+}
+
+export interface PendingChatIntent {
+  shopId: string;
+  productId?: string;
+  productTitle?: string;
+  productImage?: string;
+  productPrice?: number;
+  orderId?: string;
+  orderNumber?: string;
+}
+
+export interface UserPresenceState {
+  isOnline: boolean;
+  status: 'online' | 'offline' | 'unavailable';
+  lastChanged?: number | null;
 }
 

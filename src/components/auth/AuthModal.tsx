@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useStore } from '../../context/StoreContext';
+import { useChat } from '../../context/ChatContext';
 import { ReferoLogo } from '../common/ReferoLogo';
 import { X, Lock, Mail, User, Sparkles, ArrowRight, AlertCircle, CheckCircle2 } from 'lucide-react';
 
@@ -9,6 +10,7 @@ import { formatAuthError } from '../../utils/authErrors';
 export const AuthModal: React.FC = () => {
   const { isAuthModalOpen, closeAuthModal, authModalTab, navigateTo, showToast } = useStore();
   const { login, register, isLoading } = useAuth();
+  const { pendingChatIntent } = useChat();
 
   const [tab, setTab] = useState<'login' | 'register' | 'forgot'>(authModalTab);
   const [email, setEmail] = useState('');
@@ -33,9 +35,11 @@ export const AuthModal: React.FC = () => {
     if (res.success) {
       closeAuthModal();
       showToast('Welcome back to REFERO!');
-      if (trimmedEmail.includes('admin')) navigateTo('admin_dashboard');
-      else if (trimmedEmail.includes('shop') || trimmedEmail.includes('kabir')) navigateTo('shopkeeper_dashboard');
-      else navigateTo('customer_dashboard');
+      if (!pendingChatIntent) {
+        if (trimmedEmail.includes('admin')) navigateTo('admin_dashboard');
+        else if (trimmedEmail.includes('shop') || trimmedEmail.includes('kabir') || trimmedEmail.includes('habib')) navigateTo('shopkeeper_dashboard');
+        else navigateTo('customer_dashboard');
+      }
     } else {
       setErrorMsg(formatAuthError(res.error || 'Login failed.'));
     }
@@ -58,8 +62,10 @@ export const AuthModal: React.FC = () => {
     const res = await register(trimmedName, trimmedEmail, password, referralCode);
     if (res.success) {
       closeAuthModal();
-      showToast('Account created! 50 Welcome REFERO Points credited.');
-      navigateTo('customer_dashboard');
+      showToast('Account created! Welcome to REFERO.');
+      if (!pendingChatIntent) {
+        navigateTo('customer_dashboard');
+      }
     } else {
       setErrorMsg(formatAuthError(res.error || 'Registration failed.'));
     }

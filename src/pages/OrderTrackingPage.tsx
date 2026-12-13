@@ -15,12 +15,15 @@ import {
   X,
   Star,
   Check,
+  MessageSquare,
 } from 'lucide-react';
 import { WriteReviewModal } from '../components/products/WriteReviewModal';
+import { useChat } from '../context/ChatContext';
 
 export const OrderTrackingPage: React.FC = () => {
   const { currentUser } = useAuth();
   const { selectedOrderId, orders, reviews, navigateTo, processRefund, confirmOrderReceived, showToast } = useStore();
+  const { startConversationWithSeller } = useChat();
   const [isRefundModalOpen, setIsRefundModalOpen] = useState(false);
   const [refundReason, setRefundReason] = useState('');
   const [refundError, setRefundError] = useState('');
@@ -307,6 +310,26 @@ export const OrderTrackingPage: React.FC = () => {
                           )}
                         </div>
                       )}
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          startConversationWithSeller({
+                            shopId: it.shopId,
+                            productId: it.productId,
+                            productTitle: it.title,
+                            productImage: it.image,
+                            productPrice: it.price,
+                            orderId: order.id,
+                            orderNumber: order.orderNumber,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-[#142B4A] text-[#142B4A] text-[11px] font-semibold transition-colors cursor-pointer"
+                        title={`Message ${it.shopName}`}
+                      >
+                        <MessageSquare className="w-3 h-3 text-[#F47B44]" />
+                        <span>Message Seller</span>
+                      </button>
                     </div>
                   </div>
                 );

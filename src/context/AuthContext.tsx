@@ -15,6 +15,7 @@ export type DemoPreviewMode = 'customer' | 'seller' | 'guest' | null;
 
 interface AuthContextType {
   currentUser: UserProfile | null;
+  realUserId: string | null;
   userRole: UserRole;
   isRealAdmin: boolean;
   isAdminPreviewActive: boolean;
@@ -524,6 +525,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     <AuthContext.Provider
       value={{
         currentUser,
+        realUserId: realUser?.id || null,
         userRole,
         isRealAdmin,
         isAdminPreviewActive,

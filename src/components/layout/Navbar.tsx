@@ -23,7 +23,9 @@ import {
   RotateCcw,
   Clock,
   AlertTriangle,
+  MessageSquare,
 } from 'lucide-react';
+import { useChat } from '../../context/ChatContext';
 
 export const Navbar: React.FC = () => {
   const {
@@ -51,6 +53,11 @@ export const Navbar: React.FC = () => {
     filters,
     setFilter,
   } = useStore();
+  const {
+    customerUnreadTotal,
+    sellerUnreadTotal,
+    openConversationFromNotification,
+  } = useChat();
 
   const [searchInput, setSearchInput] = useState('');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -347,6 +354,11 @@ export const Navbar: React.FC = () => {
                         <div
                           key={notif.id}
                           onClick={() => {
+                            if (notif.type === 'chat' || notif.link === 'customer_chat' || notif.link === 'shopkeeper_chat') {
+                              openConversationFromNotification(notif);
+                              setIsNotificationsOpen(false);
+                              return;
+                            }
                             markNotificationAsRead(notif.id);
                             if (notif.link === 'admin_points' || (currentUser?.role === 'admin' && (notif.type === 'transfer' || notif.link === 'transfers'))) {
                               navigateTo('admin_dashboard', { adminTab: 'points_config' });
@@ -396,6 +408,11 @@ export const Navbar: React.FC = () => {
                               {notif.type === 'order' && (
                                 <span className="px-1.5 py-0.2 bg-blue-50 text-blue-700 text-[9px] rounded font-bold uppercase">
                                   Order
+                                </span>
+                              )}
+                              {notif.type === 'chat' && (
+                                <span className="px-1.5 py-0.2 bg-amber-50 text-amber-800 text-[9px] rounded font-bold uppercase">
+                                  Chat
                                 </span>
                               )}
                               {notif.title}
@@ -539,7 +556,45 @@ export const Navbar: React.FC = () => {
                       <button
                         onClick={() => {
                           setIsUserMenuOpen(false);
-                          navigateTo('customer_dashboard');
+                          navigateTo('customer_dashboard', { customerTab: 'chat' });
+                        }}
+                        className="w-full text-left px-3 py-2 flex items-center justify-between hover:bg-slate-50 text-slate-700"
+                      >
+                        <span className="flex items-center gap-2">
+                          <MessageSquare className="w-4 h-4 text-[#F47B44]" />
+                          <span>My Messages</span>
+                        </span>
+                        {customerUnreadTotal > 0 && (
+                          <span className="px-1.5 py-0.2 rounded-full bg-[#F47B44] text-white text-[10px] font-bold font-mono">
+                            {customerUnreadTotal}
+                          </span>
+                        )}
+                      </button>
+
+                      {isShopkeeper && (
+                        <button
+                          onClick={() => {
+                            setIsUserMenuOpen(false);
+                            navigateTo('shopkeeper_dashboard', { shopkeeperTab: 'chat' });
+                          }}
+                          className="w-full text-left px-3 py-2 flex items-center justify-between hover:bg-slate-50 text-slate-700"
+                        >
+                          <span className="flex items-center gap-2">
+                            <MessageSquare className="w-4 h-4 text-[#142B4A]" />
+                            <span>Seller Chat Inbox</span>
+                          </span>
+                          {sellerUnreadTotal > 0 && (
+                            <span className="px-1.5 py-0.2 rounded-full bg-[#F47B44] text-white text-[10px] font-bold font-mono">
+                              {sellerUnreadTotal}
+                            </span>
+                          )}
+                        </button>
+                      )}
+
+                      <button
+                        onClick={() => {
+                          setIsUserMenuOpen(false);
+                          navigateTo('customer_dashboard', { customerTab: 'points' });
                         }}
                         className="w-full text-left px-3 py-2 flex items-center gap-2 hover:bg-slate-50 text-slate-700"
                       >
@@ -789,16 +844,38 @@ export const Navbar: React.FC = () => {
                 Customer Dashboard & Points
               </button>
 
+              <button
+                onClick={() => {
+                  navigateTo('customer_dashboard', { customerTab: 'chat' });
+                  setIsMobileMenuOpen(false);
+                }}
+                className="w-full text-left py-1.5 text-slate-700 font-medium cursor-pointer flex items-center justify-between"
+              >
+                <span>My Shop Messages</span>
+                {customerUnreadTotal > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-[#F47B44] text-white text-[10px] font-bold">
+                    {customerUnreadTotal}
+                  </span>
+                )}
+              </button>
+
               {isShopkeeper && (
                 <button
                   onClick={() => {
                     navigateTo('shopkeeper_dashboard');
                     setIsMobileMenuOpen(false);
                   }}
-                  className="w-full text-left py-1.5 text-[#142B4A] font-bold cursor-pointer flex items-center gap-1.5"
+                  className="w-full text-left py-1.5 text-[#142B4A] font-bold cursor-pointer flex items-center justify-between"
                 >
-                  <Store className="w-4 h-4 text-[#142B4A]" />
-                  <span>Shopkeeper Portal</span>
+                  <span className="flex items-center gap-1.5">
+                    <Store className="w-4 h-4 text-[#142B4A]" />
+                    <span>Shopkeeper Portal</span>
+                  </span>
+                  {sellerUnreadTotal > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#F47B44] text-white text-[10px] font-bold">
+                      {sellerUnreadTotal}
+                    </span>
+                  )}
                 </button>
               )}
 

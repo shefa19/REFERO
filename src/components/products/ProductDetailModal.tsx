@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useAuth } from '../../context/AuthContext';
+import { useChat } from '../../context/ChatContext';
 import { formatBDT, formatPoints, formatDate } from '../../utils/formatters';
 import { resolveProductImage, IMAGE_ASSETS } from '../../utils/imageAssets';
 import { storage } from '../../services/firebase/config';
@@ -48,6 +49,8 @@ export const ProductDetailModal: React.FC = () => {
     showToast,
   } = useStore();
   const { currentUser } = useAuth();
+  const { shops } = useStore();
+  const { startConversationWithSeller } = useChat();
 
   const [quantity, setQuantity] = useState(1);
   const [activeTab, setActiveTab] = useState<'details' | 'reviews' | 'delivery'>('details');
@@ -525,6 +528,31 @@ export const ProductDetailModal: React.FC = () => {
                   Buy Now
                 </button>
               </div>
+
+              {/* Message Seller Action */}
+              {(() => {
+                const productShop = shops.find((s) => s.id === product.shopId);
+                const isOwnShop = Boolean(currentUser && productShop?.ownerId === currentUser.id);
+                if (isOwnShop) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      startConversationWithSeller({
+                        shopId: product.shopId,
+                        productId: product.id,
+                        productTitle: product.title,
+                        productImage: product.images?.[0],
+                        productPrice: product.price,
+                      })
+                    }
+                    className="w-full py-2.5 px-4 bg-[#EAF3FF] hover:bg-[#dcebff] text-[#142B4A] border border-blue-200/80 text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <MessageSquare className="w-4 h-4 text-[#F47B44]" />
+                    <span>Message Seller ({product.shopName})</span>
+                  </button>
+                );
+              })()}
 
               {/* Product Tabs: Details, Delivery, Reviews */}
               <div className="pt-4 border-t border-slate-200">

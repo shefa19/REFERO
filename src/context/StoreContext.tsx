@@ -33,7 +33,7 @@ import { calculateEarnedPoints, pointsToBdt, formatBDT } from '../utils/formatte
 import { cleanUndefinedFields } from '../utils/cleaners';
 import { resolveProductImage } from '../utils/imageAssets';
 import { db, isFirebaseConfigured } from '../services/firebase/config';
-import { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, limit, runTransaction } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, limit, runTransaction, onSnapshot } from 'firebase/firestore';
 import { useAuth } from './AuthContext';
 
 export type AppView =
@@ -106,8 +106,10 @@ interface StoreContextType {
   notifications: NotificationItem[];
   reviews: ProductReview[];
   filters: ProductFilterState;
-  customerTab: 'overview' | 'orders' | 'points' | 'referrals' | 'transfers' | 'wishlist';
-  setCustomerTab: (tab: 'overview' | 'orders' | 'points' | 'referrals' | 'transfers' | 'wishlist') => void;
+  customerTab: 'overview' | 'orders' | 'points' | 'referrals' | 'transfers' | 'wishlist' | 'chat';
+  setCustomerTab: (tab: 'overview' | 'orders' | 'points' | 'referrals' | 'transfers' | 'wishlist' | 'chat') => void;
+  shopkeeperTab: 'overview' | 'products' | 'orders' | 'chat' | 'auto_reply' | 'settings';
+  setShopkeeperTab: (tab: 'overview' | 'products' | 'orders' | 'chat' | 'auto_reply' | 'settings') => void;
   adminTab: 'overview' | 'users' | 'shops' | 'products' | 'orders' | 'reviews' | 'points_config' | 'audit_logs';
   setAdminTab: (tab: 'overview' | 'users' | 'shops' | 'products' | 'orders' | 'reviews' | 'points_config' | 'audit_logs') => void;
   previousView: AppView;
@@ -119,7 +121,8 @@ interface StoreContextType {
       productId?: string;
       shopId?: string;
       orderId?: string;
-      customerTab?: 'overview' | 'orders' | 'points' | 'referrals' | 'transfers' | 'wishlist';
+      customerTab?: 'overview' | 'orders' | 'points' | 'referrals' | 'transfers' | 'wishlist' | 'chat';
+      shopkeeperTab?: 'overview' | 'products' | 'orders' | 'chat' | 'auto_reply' | 'settings';
       adminTab?: 'overview' | 'users' | 'shops' | 'products' | 'orders' | 'reviews' | 'points_config' | 'audit_logs';
     }
   ) => void;
@@ -285,7 +288,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [reviews, setReviews] = useState<ProductReview[]>(DEMO_REVIEWS);
   const [filters, setFilters] = useState<ProductFilterState>(defaultFilterState);
   const [customerTab, setCustomerTab] = useState<
-    'overview' | 'orders' | 'points' | 'referrals' | 'transfers' | 'wishlist'
+    'overview' | 'orders' | 'points' | 'referrals' | 'transfers' | 'wishlist' | 'chat'
+  >('overview');
+  const [shopkeeperTab, setShopkeeperTab] = useState<
+    'overview' | 'products' | 'orders' | 'chat' | 'auto_reply' | 'settings'
   >('overview');
   const [adminTab, setAdminTab] = useState<
     'overview' | 'users' | 'shops' | 'products' | 'orders' | 'reviews' | 'points_config' | 'audit_logs'
@@ -684,35 +690,36 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         })
         .catch(() => {});
 
-      // Notifications (with cross-refresh read cache and idempotent Welcome notification)
+      // Notifications (real-time onSnapshot with cross-refresh read cache and idempotent Welcome notification)
       const notifQuery = currentUser.role === 'admin'
         ? query(collection(activeDb, 'notifications'))
         : query(collection(activeDb, 'notifications'), where('userId', '==', userId));
 
       const readCacheKey = `refero_notifications_read_${userId}`;
-      let cachedReadIds: string[] = [];
-      try {
-        cachedReadIds = JSON.parse(localStorage.getItem(readCacheKey) || '[]');
-      } catch {}
+      let welcomeEnsured = false;
 
-      getDocs(notifQuery)
-        .then((snap) => {
+      const unsubNotifications = onSnapshot(
+        notifQuery,
+        (snap) => {
           if (isCancelled) return;
-          let list: NotificationItem[] = [];
-          if (snap.docs.length > 0) {
-            list = snap.docs.map((d) => {
-              const item = { id: d.id, ...d.data() } as NotificationItem;
-              if (cachedReadIds.includes(item.id)) {
-                item.read = true;
-              }
-              return item;
-            });
-          }
+          let cachedReadIds: string[] = [];
+          try {
+            cachedReadIds = JSON.parse(localStorage.getItem(readCacheKey) || '[]');
+          } catch {}
+
+          const list: NotificationItem[] = snap.docs.map((d) => {
+            const item = { id: d.id, ...d.data() } as NotificationItem;
+            if (cachedReadIds.includes(item.id)) {
+              item.read = true;
+            }
+            return item;
+          });
 
           // Ensure Welcome notification exists for this user (Event E - never duplicates)
           const welcomeId = `notif_welcome_${userId}`;
           const hasWelcome = list.some((n) => n.id === welcomeId);
-          if (!hasWelcome) {
+          if (!hasWelcome && !welcomeEnsured) {
+            welcomeEnsured = true;
             const isWelcomeRead = cachedReadIds.includes(welcomeId);
             const welcomeNotif: NotificationItem = {
               id: welcomeId,
@@ -731,8 +738,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
           list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
           setNotifications(list);
-        })
-        .catch(() => {});
+        },
+        (err) => {
+          console.warn('Firestore notifications listener note:', err?.message || err);
+        }
+      );
+
+      return () => {
+        isCancelled = true;
+        unsubNotifications();
+      };
     }
 
     return () => {
@@ -823,6 +838,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setSelectedShopId(state.shopId || null);
         setSelectedOrderId(state.orderId || null);
         if (state.customerTab) setCustomerTab(state.customerTab);
+        if (state.shopkeeperTab) setShopkeeperTab(state.shopkeeperTab);
         if (state.adminTab) setAdminTab(state.adminTab);
 
         // Restore scroll position for target view
@@ -878,7 +894,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       productId?: string;
       shopId?: string;
       orderId?: string;
-      customerTab?: 'overview' | 'orders' | 'points' | 'referrals' | 'transfers' | 'wishlist';
+      customerTab?: 'overview' | 'orders' | 'points' | 'referrals' | 'transfers' | 'wishlist' | 'chat';
+      shopkeeperTab?: 'overview' | 'products' | 'orders' | 'chat' | 'auto_reply' | 'settings';
       adminTab?: 'overview' | 'users' | 'shops' | 'products' | 'orders' | 'reviews' | 'points_config' | 'audit_logs';
     }
   ) => {
@@ -918,6 +935,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (params?.shopId !== undefined) setSelectedShopId(params.shopId || null);
     if (params?.orderId !== undefined) setSelectedOrderId(params.orderId || null);
     if (params?.customerTab) setCustomerTab(params.customerTab);
+    if (params?.shopkeeperTab) setShopkeeperTab(params.shopkeeperTab);
     if (params?.adminTab) setAdminTab(params.adminTab);
 
     // Push history state so browser Back/Forward navigation works seamlessly across all views
@@ -928,6 +946,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         shopId: params?.shopId || null,
         orderId: params?.orderId || null,
         customerTab: params?.customerTab,
+        shopkeeperTab: params?.shopkeeperTab,
         adminTab: params?.adminTab,
       };
       const currentState = window.history.state;
@@ -3936,6 +3955,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         filters,
         customerTab,
         setCustomerTab,
+        shopkeeperTab,
+        setShopkeeperTab,
         adminTab,
         setAdminTab,
         previousView,

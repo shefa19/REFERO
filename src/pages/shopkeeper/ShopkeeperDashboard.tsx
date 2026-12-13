@@ -28,11 +28,16 @@ import {
   Link as LinkIcon,
   Check,
   ShoppingBag,
+  MessageSquare,
+  Bot,
 } from 'lucide-react';
 import { db, isFirebaseConfigured, storage } from '../../services/firebase/config';
 import { doc, updateDoc, collection, query, where, onSnapshot } from 'firebase/firestore';
 import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
 import { IMAGE_ASSETS, resolveProductImage } from '../../utils/imageAssets';
+import { useChat } from '../../context/ChatContext';
+import { ChatInbox } from '../../components/chat/ChatInbox';
+import { AutoReplySettingsPanel } from '../../components/chat/AutoReplySettingsPanel';
 
 export const ShopkeeperDashboard: React.FC = () => {
   const { currentUser, updateCurrentUserProfile } = useAuth();
@@ -50,9 +55,20 @@ export const ShopkeeperDashboard: React.FC = () => {
     showToast,
     openAuthModal,
     openSellerModal,
+    shopkeeperTab,
+    setShopkeeperTab,
   } = useStore();
+  const { sellerUnreadTotal } = useChat();
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'products' | 'orders' | 'settings'>('overview');
+  const [activeTab, setActiveTab] = useState<
+    'overview' | 'products' | 'orders' | 'chat' | 'auto_reply' | 'settings'
+  >(shopkeeperTab || 'overview');
+
+  useEffect(() => {
+    if (shopkeeperTab) {
+      setActiveTab(shopkeeperTab);
+    }
+  }, [shopkeeperTab]);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [isSeedingCatalog, setIsSeedingCatalog] = useState(false);
@@ -840,10 +856,13 @@ export const ShopkeeperDashboard: React.FC = () => {
       )}
 
       {/* Tabs */}
-      <div className="flex border-b border-slate-200 gap-6 text-xs font-semibold">
+      <div className="flex border-b border-slate-200 gap-6 text-xs font-semibold overflow-x-auto">
         <button
-          onClick={() => setActiveTab('overview')}
-          className={`pb-3 transition-colors cursor-pointer ${
+          onClick={() => {
+            setActiveTab('overview');
+            setShopkeeperTab('overview');
+          }}
+          className={`pb-3 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'overview'
               ? 'text-[#142B4A] border-b-2 border-[#142B4A]'
               : 'text-slate-500 hover:text-slate-800'
@@ -852,8 +871,11 @@ export const ShopkeeperDashboard: React.FC = () => {
           Overview & Metrics
         </button>
         <button
-          onClick={() => setActiveTab('products')}
-          className={`pb-3 transition-colors cursor-pointer ${
+          onClick={() => {
+            setActiveTab('products');
+            setShopkeeperTab('products');
+          }}
+          className={`pb-3 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'products'
               ? 'text-[#142B4A] border-b-2 border-[#142B4A]'
               : 'text-slate-500 hover:text-slate-800'
@@ -862,8 +884,11 @@ export const ShopkeeperDashboard: React.FC = () => {
           Catalogue ({myProducts.length})
         </button>
         <button
-          onClick={() => setActiveTab('orders')}
-          className={`pb-3 transition-colors cursor-pointer ${
+          onClick={() => {
+            setActiveTab('orders');
+            setShopkeeperTab('orders');
+          }}
+          className={`pb-3 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'orders'
               ? 'text-[#142B4A] border-b-2 border-[#142B4A]'
               : 'text-slate-500 hover:text-slate-800'
@@ -872,8 +897,44 @@ export const ShopkeeperDashboard: React.FC = () => {
           Orders Fulfillment ({myShopOrders.length})
         </button>
         <button
-          onClick={() => setActiveTab('settings')}
-          className={`pb-3 transition-colors cursor-pointer ${
+          onClick={() => {
+            setActiveTab('chat');
+            setShopkeeperTab('chat');
+          }}
+          className={`pb-3 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+            activeTab === 'chat'
+              ? 'text-[#142B4A] border-b-2 border-[#142B4A]'
+              : 'text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <MessageSquare className="w-3.5 h-3.5 text-[#F47B44]" />
+          <span>Customer Messages</span>
+          {sellerUnreadTotal > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full bg-[#F47B44] text-white text-[10px] font-bold font-mono tabular-nums">
+              {sellerUnreadTotal}
+            </span>
+          )}
+        </button>
+        <button
+          onClick={() => {
+            setActiveTab('auto_reply');
+            setShopkeeperTab('auto_reply');
+          }}
+          className={`pb-3 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+            activeTab === 'auto_reply'
+              ? 'text-[#142B4A] border-b-2 border-[#142B4A]'
+              : 'text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Bot className="w-3.5 h-3.5 text-[#F47B44]" />
+          <span>Auto-Reply Settings</span>
+        </button>
+        <button
+          onClick={() => {
+            setActiveTab('settings');
+            setShopkeeperTab('settings');
+          }}
+          className={`pb-3 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'settings'
               ? 'text-[#142B4A] border-b-2 border-[#142B4A]'
               : 'text-slate-500 hover:text-slate-800'
@@ -1212,6 +1273,16 @@ export const ShopkeeperDashboard: React.FC = () => {
             </div>
           )}
         </div>
+      )}
+
+      {/* TAB 3B: SELLER CHAT INBOX */}
+      {activeTab === 'chat' && (
+        <ChatInbox mode="seller" />
+      )}
+
+      {/* TAB 3C: AUTO REPLY SETTINGS */}
+      {activeTab === 'auto_reply' && (
+        <AutoReplySettingsPanel defaultShop={myShop} />
       )}
 
       {/* TAB 4: SETTINGS & POLICIES */}

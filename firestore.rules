@@ -198,7 +198,11 @@ service cloud.firestore {
         request.resource.data.name.size() > 0
       );
 
+<<<<<<< Updated upstream
       // Sellers can only update shop profile & policies; cannot alter status or ratings
+=======
+      // Sellers can only update shop profile, policies & auto-reply settings; cannot alter status or ratings
+>>>>>>> Stashed changes
       allow update: if isAdmin() || (
         isAuthenticated() &&
         resource.data.ownerId == request.auth.uid &&
@@ -206,7 +210,13 @@ service cloud.firestore {
         request.resource.data.ownerId == resource.data.ownerId &&
         request.resource.data.status == resource.data.status &&
         (!('rating' in resource.data) || request.resource.data.rating == resource.data.rating) &&
-        (!('reviewCount' in resource.data) || request.resource.data.reviewCount == resource.data.reviewCount)
+        (!('reviewCount' in resource.data) || request.resource.data.reviewCount == resource.data.reviewCount) &&
+        (!('autoReplyEnabled' in request.resource.data) || request.resource.data.autoReplyEnabled is bool) &&
+        (!('autoReplyMessage' in request.resource.data) || (
+          request.resource.data.autoReplyMessage is string &&
+          request.resource.data.autoReplyMessage.size() <= 500 &&
+          (!('autoReplyEnabled' in request.resource.data) || request.resource.data.autoReplyEnabled == false || request.resource.data.autoReplyMessage.size() > 0)
+        ))
       );
 
       allow delete: if isAdmin();
@@ -495,6 +505,7 @@ service cloud.firestore {
     }
 
     // =========================================================================
+<<<<<<< Updated upstream
     // REVIEWS COLLECTION (/reviews/{reviewId}) — SAFE INITIAL STATUS & VERIFICATION
     // =========================================================================
     match /reviews/{reviewId} {
@@ -506,6 +517,15 @@ service cloud.firestore {
       // Enforces deterministic reviewId: review_{orderId}_{productId} preventing duplicate reviews.
       // Customers cannot self-publish: safe initial status is strictly 'pending'.
       // Validates order exists, is completed/delivered, belongs to this customer, and contains this product.
+=======
+    // REVIEWS COLLECTION (/reviews/{reviewId}) — PUBLIC READ & VERIFIED PURCHASES
+    // =========================================================================
+    match /reviews/{reviewId} {
+      // 1. Public Read: Everyone (authenticated or unauthenticated) can read product reviews
+      allow read: if true;
+
+      // 2. Verified Buyer Create: Deterministic reviewId prevents duplicate reviews for the same order item
+>>>>>>> Stashed changes
       allow create: if isAdmin() || (
         isAuthenticated() &&
         request.resource.data.customerId == request.auth.uid &&
@@ -516,7 +536,12 @@ service cloud.firestore {
         request.resource.data.comment is string &&
         request.resource.data.comment.size() > 0 &&
         request.resource.data.comment.size() <= 2000 &&
+<<<<<<< Updated upstream
         request.resource.data.status == 'pending' &&
+=======
+        request.resource.data.status in ['published', 'pending'] &&
+        (!('images' in request.resource.data) || request.resource.data.images is list) &&
+>>>>>>> Stashed changes
         request.resource.data.orderId is string &&
         exists(/databases/$(database)/documents/orders/$(request.resource.data.orderId)) &&
         get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.customerId == request.auth.uid &&
@@ -527,7 +552,11 @@ service cloud.firestore {
         )
       );
 
+<<<<<<< Updated upstream
       // Customers cannot change review status (moderation reserved for Admin)
+=======
+      // 3. Update: Customers can edit their review rating, text, or images; Admin can moderate
+>>>>>>> Stashed changes
       allow update: if isAdmin() || (
         isAuthenticated() &&
         resource.data.customerId == request.auth.uid &&
@@ -535,6 +564,7 @@ service cloud.firestore {
         request.resource.data.orderId == resource.data.orderId &&
         request.resource.data.productId == resource.data.productId &&
         request.resource.data.shopId == resource.data.shopId &&
+<<<<<<< Updated upstream
         request.resource.data.status == resource.data.status &&
         request.resource.data.rating is number &&
         request.resource.data.rating >= 1 &&
@@ -542,6 +572,16 @@ service cloud.firestore {
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rating', 'comment', 'images', 'updatedAt'])
       );
 
+=======
+        request.resource.data.rating is number &&
+        request.resource.data.rating >= 1 &&
+        request.resource.data.rating <= 5 &&
+        (!('images' in request.resource.data) || request.resource.data.images is list) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rating', 'comment', 'images', 'updatedAt', 'status'])
+      );
+
+      // 4. Delete: Author customer or Admin
+>>>>>>> Stashed changes
       allow delete: if isAdmin() || (
         isAuthenticated() && resource.data.customerId == request.auth.uid
       );
@@ -626,6 +666,20 @@ service cloud.firestore {
           (
             request.resource.data.type == 'points' &&
             request.resource.data.userId is string
+<<<<<<< Updated upstream
+=======
+          ) ||
+          // 6. Real-time chat message notification strictly between verified conversation participants
+          (
+            request.resource.data.type == 'chat' &&
+            request.resource.data.userId is string &&
+            request.resource.data.userId != request.auth.uid &&
+            request.resource.data.metadata is map &&
+            request.resource.data.metadata.conversationId is string &&
+            exists(/databases/$(database)/documents/conversations/$(request.resource.data.metadata.conversationId)) &&
+            request.auth.uid in get(/databases/$(database)/documents/conversations/$(request.resource.data.metadata.conversationId)).data.participants &&
+            request.resource.data.userId in get(/databases/$(database)/documents/conversations/$(request.resource.data.metadata.conversationId)).data.participants
+>>>>>>> Stashed changes
           )
         )
       );
@@ -639,8 +693,170 @@ service cloud.firestore {
     }
 
     // =========================================================================
+<<<<<<< Updated upstream
     // ADMIN SETTINGS, AUDIT LOGS, AND CART
     // =========================================================================
+=======
+    // CUSTOMER-SELLER CHAT CONVERSATIONS & MESSAGES
+    // =========================================================================
+    function isShopAutoReplyAuthorized(shopId, replyText) {
+      let shopPath = /databases/$(database)/documents/shops/$(shopId);
+      let defaultMsg = "Hello! Thank you for contacting our shop on REFERO. The seller is currently offline. Please leave your message or product question here, and the seller will reply as soon as they are back online.";
+      return exists(shopPath) &&
+        (!('autoReplyEnabled' in get(shopPath).data) || get(shopPath).data.autoReplyEnabled == true) &&
+        replyText is string &&
+        replyText.size() >= 1 &&
+        replyText.size() <= 500 &&
+        (
+          (('autoReplyMessage' in get(shopPath).data) && get(shopPath).data.autoReplyMessage is string && get(shopPath).data.autoReplyMessage.size() > 0 && replyText == get(shopPath).data.autoReplyMessage) ||
+          ((!('autoReplyMessage' in get(shopPath).data) || !(get(shopPath).data.autoReplyMessage is string) || get(shopPath).data.autoReplyMessage.size() == 0) && replyText == defaultMsg)
+        );
+    }
+
+    match /conversations/{conversationId} {
+      allow read: if isAdmin() || (
+        isAuthenticated() && (
+          request.auth.uid in resource.data.participants ||
+          resource.data.customerId == request.auth.uid ||
+          resource.data.sellerId == request.auth.uid
+        )
+      );
+
+      allow create: if isAdmin() || (
+        isAuthenticated() &&
+        request.resource.data.customerId == request.auth.uid &&
+        request.resource.data.shopId is string &&
+        isApprovedShop(request.resource.data.shopId) &&
+        request.resource.data.sellerId == get(/databases/$(database)/documents/shops/$(request.resource.data.shopId)).data.ownerId &&
+        request.resource.data.sellerId != request.auth.uid &&
+        conversationId == 'conv_' + request.resource.data.customerId + '_' + request.resource.data.shopId &&
+        request.resource.data.participants is list &&
+        request.resource.data.participants.size() == 2 &&
+        request.auth.uid in request.resource.data.participants &&
+        request.resource.data.sellerId in request.resource.data.participants &&
+        request.resource.data.customerUnreadCount == 0 &&
+        request.resource.data.sellerUnreadCount == 0
+      );
+
+      allow update: if isAdmin() || (
+        isAuthenticated() &&
+        (request.auth.uid == resource.data.customerId || request.auth.uid == resource.data.sellerId) &&
+        request.resource.data.customerId == resource.data.customerId &&
+        request.resource.data.sellerId == resource.data.sellerId &&
+        request.resource.data.shopId == resource.data.shopId &&
+        request.resource.data.participants == resource.data.participants &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.customerUnreadCount is number &&
+        request.resource.data.customerUnreadCount >= 0 &&
+        request.resource.data.sellerUnreadCount is number &&
+        request.resource.data.sellerUnreadCount >= 0 &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'lastMessage', 'lastMessageType', 'lastMessageSenderId', 'lastMessageAt',
+          'customerUnreadCount', 'sellerUnreadCount', 'lastAutoReplyAt', 'lastAutoReplyTriggerMsgId',
+          'contextProductId', 'contextProductTitle', 'contextProductImage', 'contextProductPrice',
+          'customerName', 'customerAvatar', 'shopName', 'shopLogo', 'updatedAt'
+        ]) &&
+        (
+          (
+            request.auth.uid == resource.data.customerId &&
+            request.resource.data.sellerUnreadCount >= resource.data.sellerUnreadCount &&
+            request.resource.data.sellerUnreadCount <= resource.data.sellerUnreadCount + 1 &&
+            (
+              request.resource.data.customerUnreadCount == 0 ||
+              request.resource.data.customerUnreadCount == resource.data.customerUnreadCount ||
+              request.resource.data.customerUnreadCount == resource.data.customerUnreadCount + 1
+            )
+          ) ||
+          (
+            request.auth.uid == resource.data.sellerId &&
+            request.resource.data.customerUnreadCount >= resource.data.customerUnreadCount &&
+            request.resource.data.customerUnreadCount <= resource.data.customerUnreadCount + 1 &&
+            (
+              request.resource.data.sellerUnreadCount == 0 ||
+              request.resource.data.sellerUnreadCount == resource.data.sellerUnreadCount
+            )
+          )
+        )
+      );
+
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow read: if isAdmin() || (
+          isAuthenticated() &&
+          exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+          (
+            request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants ||
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.customerId == request.auth.uid ||
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.sellerId == request.auth.uid
+          )
+        );
+
+        allow create: if isAdmin() || (
+          isAuthenticated() &&
+          exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+          (
+            (
+              request.resource.data.type == 'text' &&
+              request.resource.data.senderId == request.auth.uid &&
+              request.resource.data.text is string &&
+              request.resource.data.text.size() >= 1 &&
+              request.resource.data.text.size() <= 2000 &&
+              (
+                (
+                  request.auth.uid == get(/databases/$(database)/documents/conversations/$(conversationId)).data.customerId &&
+                  request.resource.data.senderRole == 'customer' &&
+                  request.resource.data.readByCustomer == true &&
+                  request.resource.data.readBySeller == false
+                ) ||
+                (
+                  request.auth.uid == get(/databases/$(database)/documents/conversations/$(conversationId)).data.sellerId &&
+                  request.resource.data.senderRole == 'seller' &&
+                  request.resource.data.readBySeller == true &&
+                  request.resource.data.readByCustomer == false
+                )
+              )
+            ) ||
+            (
+              request.auth.uid == get(/databases/$(database)/documents/conversations/$(conversationId)).data.customerId &&
+              request.resource.data.type == 'system_auto_reply' &&
+              request.resource.data.senderId == 'system' &&
+              request.resource.data.senderRole == 'system' &&
+              request.resource.data.triggerMessageId is string &&
+              messageId == 'auto_' + request.resource.data.triggerMessageId &&
+              exists(/databases/$(database)/documents/conversations/$(conversationId)/messages/$(request.resource.data.triggerMessageId)) &&
+              get(/databases/$(database)/documents/conversations/$(conversationId)/messages/$(request.resource.data.triggerMessageId)).data.senderId == request.auth.uid &&
+              get(/databases/$(database)/documents/conversations/$(conversationId)/messages/$(request.resource.data.triggerMessageId)).data.type == 'text' &&
+              isShopAutoReplyAuthorized(get(/databases/$(database)/documents/conversations/$(conversationId)).data.shopId, request.resource.data.text)
+            )
+          )
+        );
+
+        allow update: if isAdmin() || (
+          isAuthenticated() &&
+          exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+          (
+            (
+              request.auth.uid == get(/databases/$(database)/documents/conversations/$(conversationId)).data.customerId &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readByCustomer']) &&
+              request.resource.data.readByCustomer == true
+            ) ||
+            (
+              request.auth.uid == get(/databases/$(database)/documents/conversations/$(conversationId)).data.sellerId &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBySeller']) &&
+              request.resource.data.readBySeller == true
+            )
+          )
+        );
+
+        allow delete: if isAdmin();
+      }
+    }
+
+    // =========================================================================
+    // ADMIN SETTINGS, AUDIT LOGS, AND CART
+    // =========================================================================
+>>>>>>> Stashed changes
     match /adminSettings/{settingId} {
       allow read: if isAuthenticated();
       allow write: if isAdmin();

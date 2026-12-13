@@ -3,6 +3,12 @@
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
   },
+<<<<<<< Updated upstream
+=======
+  "database": {
+    "rules": "database.rules.json"
+  },
+>>>>>>> Stashed changes
   "storage": {
     "rules": "storage.rules"
   },
